@@ -1,0 +1,76 @@
+name: Daily PSX picks
+
+on:
+  schedule:
+    # GitHub cron is UTC; Pakistan is UTC+5. Runs after the close (GitHub may start it 5-30 min late).
+    - cron: "45 11 * * 1-5"   # 16:45 PKT
+    - cron: "30 13 * * 1-5"   # 18:30 PKT: second try, in case the Market Summary was late
+  workflow_dispatch:           # "Run workflow" button on the Actions tab
+    inputs:
+      allow_intraday:
+        description: "Run even while PSX is trading (prices will be intraday, not closes)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write              # to commit data/latest.json
+
+concurrency:
+  group: daily-picks
+  cancel-in-progress: false
+
+jobs:
+  picks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TZ: Asia/Karachi
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Can GitHub reach PSX?
+        run: python probe_psx.py
+
+      # The SQLite database (price history + fundamentals) is kept in the Actions cache between runs,
+      # not in git. On a cache miss it starts from the committed seed (seed/psx.db.gz).
+      - name: Restore database
+        id: db
+        uses: actions/cache/restore@v4
+        with:
+          path: data/psx.db
+          key: psx-db-${{ github.run_id }}
+          restore-keys: psx-db-
+
+      - name: Seed database
+        if: steps.db.outputs.cache-matched-key == ''
+        run: gunzip -c seed/psx.db.gz > data/psx.db
+
+      - name: Fetch PSX data and write picks
+        run: python run_daily.py ${{ inputs.allow_intraday && '--allow-intraday' || '' }}
+
+      - name: Save database
+        if: always() && hashFiles('data/psx.db') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/psx.db
+          key: psx-db-${{ github.run_id }}
+
+      - name: Commit latest.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/latest.json data/archive
+          if git diff --cached --quiet; then
+            echo "No change"
+          else
+            git commit -m "picks: data $(python -c "import json;print(json.load(open('data/latest.json'))['data_date'])")"
+            git push
+          fi

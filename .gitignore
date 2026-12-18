@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+# The working database lives in the Actions cache (and locally); seed/psx.db.gz is the committed starting point.
+data/psx.db
+data/psx.db-*
+data/*.log
+# Flutter
+app/build/
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/android/.gradle/
+app/android/local.properties
+app/android/app/.cxx/
