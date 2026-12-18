@@ -22,7 +22,7 @@ GitHub Actions (weekdays, after the close)        Phone
 | `probe_psx.py` | Quick check that PSX's pages are reachable from the machine it runs on |
 | `seed/psx.db.gz` | Starting database: about 290 days of prices and fundamentals, public PSX data only |
 | `.github/workflows/daily.yml` | The scheduled GitHub Action |
-| `app/` | Flutter app (Android, plus web for testing) |
+| *(app)* | The Flutter app lives outside this repo, in `C:\Users\mathe\StudioProjects\psx_picks` |
 
 The live bot folder `psx_trader` is not used or changed by any of this.
 
@@ -119,20 +119,20 @@ With Plan B the PC only needs to be on at about 16:45, not all day. Remove the `
 ## The app
 
 ```powershell
-cd C:\Users\mathe\Documents\2020\psx_pilot\app
+cd C:\Users\mathe\StudioProjects\psx_picks
 flutter test
 flutter run                      # phone over USB, or: flutter run -d chrome
 flutter build apk --release      # or add --split-per-abi for a smaller APK (use the arm64-v8a one)
 ```
 
-The APK ends up in `app\build\app\outputs\flutter-apk\app-release.apk`. Copy it to the phone and install it.
+The APK ends up in `psx_picks\build\app\outputs\flutter-apk\app-release.apk`. Copy it to the phone and install it.
 It's signed with the debug key, which is fine for your own phone.
 
 * **Pointing the app at the published JSON:** the app already points at
   `https://raw.githubusercontent.com/Mather08/psx_pilot/main/data/latest.json`. Add the token (above) in the
   ⚙ Data source screen. To use a different URL, change it there, or build with `--dart-define=PICKS_URL=…`.
   Android 6.0 or newer is needed (for the encrypted token storage).
-* With the URL cleared, the app shows the bundled sample (`app/assets/sample_latest.json`). To refresh the
+* With the URL cleared, the app shows the bundled sample (`psx_picks\assets\sample_latest.json`). To refresh the
   sample, copy `data/latest.json` over it and rebuild.
 * The last downloaded copy is saved, so the app still shows it offline.
 * Choose Swing or Day, choose industries (none chosen means all), enter a budget, and set the maximum number of stocks.
