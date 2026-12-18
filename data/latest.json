@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generated_at": "2026-12-18T22:05:19+05:00",
+ "generated_at": "2026-12-18T23:23:49+05:00",
  "data_date": "2026-12-18",
  "for_trading_day": "2026-12-21",
  "stale": false,
@@ -2596,7 +2596,7 @@
    }
   ]
  },
- "fetch": "214 companies loaded; 198 dividend records refreshed; price history: 1 new day(s), 0 failed",
- "runtime_s": 509.6,
+ "fetch": "214 companies loaded; 198 dividend records refreshed; price history: 0 new day(s), 0 failed",
+ "runtime_s": 535.0,
  "disclaimer": "Rules-based suggestions generated automatically from public PSX data. Not investment advice. Prices can gap and stops may not fill at the stop price. Place any order yourself."
 }
