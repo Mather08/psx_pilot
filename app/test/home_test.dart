@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:psx_picks/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('home shows the bundled picks, quantities and the disclaimer', (tester) async {
-    SharedPreferences.setMockInitialValues({'budget': '30000', 'max_stocks': 3});
+    SharedPreferences.setMockInitialValues({'budget': '30000', 'max_stocks': 3, 'picks_url': ''});
+    FlutterSecureStorage.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 12000);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);

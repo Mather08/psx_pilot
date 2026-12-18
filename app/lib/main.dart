@@ -345,18 +345,22 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   final ctl = TextEditingController();
+  final tokenCtl = TextEditingController();
+  bool showToken = false;
+
   @override
   void initState() {
     super.initState();
     widget.repo.url().then((u) => setState(() => ctl.text = u));
+    widget.repo.token().then((t) => setState(() => tokenCtl.text = t));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Data source')),
-        body: Padding(
+        body: ListView(
           padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          children: [
             const Text('URL of latest.json published by the daily GitHub Action, for example:\n'
                 'https://raw.githubusercontent.com/<user>/<repo>/main/data/latest.json\n\n'
                 'Leave empty to use the sample bundled with the app.'),
@@ -368,15 +372,41 @@ class _SettingsPageState extends State<SettingsPage> {
               maxLines: 3,
               minLines: 1,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 20),
+            Text('GitHub token (private repo)', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              'On github.com: Settings → Developer settings → Personal access tokens → Fine-grained tokens → '
+              'Generate new token. Repository access: only this repo. Permissions: Contents → Read-only. '
+              'Pick an expiry date. The token is stored encrypted on this phone and only sent to GitHub. '
+              'Leave empty for a public repo.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: tokenCtl,
+              obscureText: !showToken,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                border: const OutlineInputBorder(),
+                labelText: 'Token (github_pat_…)',
+                suffixIcon: IconButton(
+                  icon: Icon(showToken ? Icons.visibility_off : Icons.visibility),
+                  onPressed: () => setState(() => showToken = !showToken),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             FilledButton(
               onPressed: () async {
                 await widget.repo.setUrl(ctl.text);
+                await widget.repo.setToken(tokenCtl.text);
                 if (context.mounted) Navigator.pop(context, true);
               },
               child: const Text('Save'),
             ),
-          ]),
+          ],
         ),
       );
 }

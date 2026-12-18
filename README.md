@@ -72,27 +72,28 @@ py -3.14 -m venv .venv
 
 ## Publish with GitHub Actions (free)
 
-Not done yet: this needs your OK. Steps:
+The code is in the private repo https://github.com/Mather08/psx_pilot (branch `main`).
 
-1. Create a GitHub repo, for example `psx-picks`, and push this folder to it (`git init`, add, commit, push).
-2. On the repo's **Actions** tab, enable workflows. Then open **Daily PSX picks → Run workflow** once
-   after 16:30 PKT.
-3. Check the **"Can GitHub reach PSX?"** step in the run log. If it shows `BAD … HTTP 403` or a
+1. On the repo's **Actions** tab, enable workflows if asked. Then open **Daily PSX picks → Run workflow**
+   once after 16:30 PKT.
+2. Check the **"Can GitHub reach PSX?"** step in the run log. If it shows `BAD … HTTP 403` or a
    timeout, PSX is blocking GitHub's cloud addresses. In that case, use Plan B.
-4. When it works, the job commits `data/latest.json` every weekday at about 16:45 PKT, with a second
+3. When it works, the job commits `data/latest.json` every weekday at about 16:45 PKT, with a second
    try at 18:30 PKT. The database is kept in the Actions cache between runs, not in git.
 
-**Public or private, and what each costs:**
+**Cost:** a private repo on the Free plan gets 2,000 Actions minutes a month. This job uses about 8–10
+minutes a run, two runs a day, 22 days ≈ 350–450 min/month. Without a card on file, GitHub stops jobs at
+the limit; it doesn't charge. (A public repo would have unlimited minutes, and the app would need no token.)
+GitHub Pages isn't used.
 
-* **Public repo:** Actions minutes are free and unlimited. The app reads
-  `https://raw.githubusercontent.com/<user>/psx-picks/main/data/latest.json` with no login. Anyone could
-  see the picks and the code, but the repo holds no passwords or account data.
-* **Private repo:** 2,000 free Actions minutes a month on the Free plan. This job uses about 8–10
-  minutes a run, two runs a day, 22 days ≈ 350–450 min/month, which is well inside the limit.
-  Without a card on file, GitHub stops jobs at the limit; it doesn't charge. The catch: a raw URL of a
-  private repo needs a token, which the app doesn't support yet, so a public repo (or a separate
-  public repo just for the JSON) is the simple choice.
-* **GitHub Pages** is optional and not needed: the raw URL works. Pages on a private repo needs a paid plan.
+**The app reads the private repo with a token.** Create one on github.com:
+Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+Repository access: **Only select repositories → psx_pilot**. Permissions: **Contents → Read-only**.
+Pick an expiry date (for example 1 year) and copy the token (`github_pat_…`). Paste it into the app's
+⚙ Data source screen. It's kept in Android's encrypted storage and sent only to api.github.com. With a token,
+the app reads the file through the GitHub API
+(`https://api.github.com/repos/Mather08/psx_pilot/contents/data/latest.json?ref=main`). When the token
+expires, the app says "HTTP 401" and keeps showing the last saved picks until you paste a new one.
 
 ## Plan B: run on your PC and push the JSON
 
@@ -121,15 +122,17 @@ With Plan B the PC only needs to be on at about 16:45, not all day. Remove the `
 cd C:\Users\mathe\Documents\2020\psx_pilot\app
 flutter test
 flutter run                      # phone over USB, or: flutter run -d chrome
-flutter build apk --release --dart-define=PICKS_URL=https://raw.githubusercontent.com/<user>/psx-picks/main/data/latest.json
+flutter build apk --release      # or add --split-per-abi for a smaller APK (use the arm64-v8a one)
 ```
 
 The APK ends up in `app\build\app\outputs\flutter-apk\app-release.apk`. Copy it to the phone and install it.
 It's signed with the debug key, which is fine for your own phone.
 
-* **Pointing the app at the published JSON:** either build with `--dart-define=PICKS_URL=…` as above,
-  or open the ⚙ (Data source) screen in the app and paste the URL. The URL is saved on the phone.
-* With no URL set, the app shows the bundled sample (`app/assets/sample_latest.json`). To refresh the
+* **Pointing the app at the published JSON:** the app already points at
+  `https://raw.githubusercontent.com/Mather08/psx_pilot/main/data/latest.json`. Add the token (above) in the
+  ⚙ Data source screen. To use a different URL, change it there, or build with `--dart-define=PICKS_URL=…`.
+  Android 6.0 or newer is needed (for the encrypted token storage).
+* With the URL cleared, the app shows the bundled sample (`app/assets/sample_latest.json`). To refresh the
   sample, copy `data/latest.json` over it and rebuild.
 * The last downloaded copy is saved, so the app still shows it offline.
 * Choose Swing or Day, choose industries (none chosen means all), enter a budget, and set the maximum number of stocks.

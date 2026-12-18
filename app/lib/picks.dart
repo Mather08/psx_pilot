@@ -2,11 +2,25 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Set at build time: flutter build apk --dart-define=PICKS_URL=https://raw.githubusercontent.com/...
-const defaultPicksUrl = String.fromEnvironment('PICKS_URL');
+/// Override at build time: flutter build apk --dart-define=PICKS_URL=https://raw.githubusercontent.com/...
+const defaultPicksUrl = String.fromEnvironment('PICKS_URL',
+    defaultValue: 'https://raw.githubusercontent.com/Mather08/psx_pilot/main/data/latest.json');
+
+/// A private repo's file can't be read from raw.githubusercontent.com with a fine-grained token,
+/// so with a token, raw URLs go through the GitHub contents API instead (same file, raw bytes).
+/// https://raw.githubusercontent.com/OWNER/REPO/BRANCH/PATH -> https://api.github.com/repos/OWNER/REPO/contents/PATH?ref=BRANCH
+Uri apiUriFor(String url) {
+  final u = Uri.parse(url);
+  if (u.host != 'raw.githubusercontent.com' || u.pathSegments.length < 4) return u;
+  final seg = u.pathSegments;
+  final branch = seg[2] == 'refs' && seg.length > 5 && seg[3] == 'heads' ? seg[4] : seg[2];
+  final path = seg.skip(seg[2] == 'refs' ? 5 : 3).join('/');
+  return Uri.https('api.github.com', '/repos/${seg[0]}/${seg[1]}/contents/$path', {'ref': branch});
+}
 const sampleAsset = 'assets/sample_latest.json';
 
 double? _d(dynamic v) => v == null ? null : (v as num).toDouble();
@@ -96,7 +110,14 @@ class Picks {
 }
 
 class PicksRepo {
-  static const _kUrl = 'picks_url', _kCache = 'picks_cache';
+  static const _kUrl = 'picks_url', _kCache = 'picks_cache', _kToken = 'github_token';
+  static const _secure = FlutterSecureStorage();
+
+  /// GitHub token for a private repo, kept in Android's encrypted storage (Keystore).
+  Future<String> token() async => (await _secure.read(key: _kToken)) ?? '';
+
+  Future<void> setToken(String t) async =>
+      t.trim().isEmpty ? _secure.delete(key: _kToken) : _secure.write(key: _kToken, value: t.trim());
 
   Future<String> url() async =>
       (await SharedPreferences.getInstance()).getString(_kUrl) ?? defaultPicksUrl;
@@ -112,14 +133,34 @@ class PicksRepo {
     if (u.isEmpty) {
       return (Picks.fromJson(jsonDecode(await rootBundle.loadString(sampleAsset)), 'bundled sample'), null);
     }
+    final tok = await token();
     try {
-      // cache-buster: raw.githubusercontent.com caches files for ~5 minutes
-      final uri = Uri.parse(u).replace(queryParameters: {
-        ...Uri.parse(u).queryParameters,
-        't': '${DateTime.now().millisecondsSinceEpoch ~/ 60000}'
-      });
-      final r = await http.get(uri).timeout(const Duration(seconds: 20));
-      if (r.statusCode != 200) throw 'HTTP ${r.statusCode}';
+      final Uri uri;
+      final headers = <String, String>{};
+      if (tok.isNotEmpty) {
+        uri = apiUriFor(u);
+        headers['Authorization'] = 'Bearer $tok';
+        if (uri.host == 'api.github.com') {
+          headers['Accept'] = 'application/vnd.github.raw+json';
+          headers['X-GitHub-Api-Version'] = '2022-11-28';
+        }
+      } else {
+        // cache-buster: raw.githubusercontent.com caches files for ~5 minutes
+        final base = Uri.parse(u);
+        uri = base.replace(queryParameters: {
+          ...base.queryParameters,
+          't': '${DateTime.now().millisecondsSinceEpoch ~/ 60000}'
+        });
+      }
+      final r = await http.get(uri, headers: headers).timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) {
+        if (tok.isEmpty && r.statusCode == 404) throw 'HTTP 404: a private repo needs a GitHub token in Data source';
+        if (r.statusCode == 401) throw 'HTTP 401: the GitHub token is wrong or has expired';
+        if (tok.isNotEmpty && (r.statusCode == 403 || r.statusCode == 404)) {
+          throw 'HTTP ${r.statusCode}: the token can\'t read this repo (needs Contents: Read-only on it)';
+        }
+        throw 'HTTP ${r.statusCode}';
+      }
       final body = utf8.decode(r.bodyBytes);
       final p = Picks.fromJson(jsonDecode(body), u);
       await prefs.setString(_kCache, body);
