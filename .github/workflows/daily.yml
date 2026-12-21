@@ -2,10 +2,15 @@ name: Daily PSX picks
 
 on:
   schedule:
-    # GitHub cron is UTC; Pakistan is UTC+5. Runs after the close (GitHub may start it 5-30 min late).
+    # GitHub cron is UTC; Pakistan is UTC+5. GitHub's schedule is best-effort: runs can start hours late
+    # or be dropped, so there are several tries. Once a day's picks are published, later tries stop after
+    # the ~15 second "check" job.
     - cron: "45 11 * * 1-5"   # 16:45 PKT
-    - cron: "30 13 * * 1-5"   # 18:30 PKT: second try, in case the Market Summary was late
-  workflow_dispatch:           # "Run workflow" button on the Actions tab
+    - cron: "50 12 * * 1-5"   # 17:50 PKT
+    - cron: "20 14 * * 1-5"   # 19:20 PKT
+    - cron: "10 16 * * 1-5"   # 21:10 PKT
+    - cron: "30 1 * * 2-6"    # 06:30 PKT next morning: last chance before the open
+  workflow_dispatch:           # "Run workflow" button on the Actions tab (always runs the job)
     inputs:
       allow_intraday:
         description: "Run even while PSX is trading (prices will be intraday, not closes)"
@@ -20,7 +25,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: data/latest.json
+          sparse-checkout-cone-mode: false
+
+      - name: Already up to date?
+        id: check
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, datetime as dt
+          now = dt.datetime.now(dt.timezone(dt.timedelta(hours=5)))
+          # the latest session that has closed: today after 16:30 on a weekday, else the weekday before
+          d = now.date()
+          if d.weekday() >= 5 or now.hour * 60 + now.minute < 16 * 60 + 30:
+              d -= dt.timedelta(days=1)
+              while d.weekday() >= 5:
+                  d -= dt.timedelta(days=1)
+          try:
+              have = json.load(open("data/latest.json"))["data_date"]
+          except Exception:
+              have = ""
+          print(f"skip={'true' if have >= d.isoformat() else 'false'}")
+          print(f"published={have}")
+          print(f"expected={d}")
+          PY
+          cat "$GITHUB_OUTPUT"
+
   picks:
+    needs: check
+    if: needs.check.outputs.skip != 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -72,5 +112,6 @@ jobs:
             echo "No change"
           else
             git commit -m "picks: data $(python -c "import json;print(json.load(open('data/latest.json'))['data_date'])")"
+            git pull --rebase --quiet
             git push
           fi

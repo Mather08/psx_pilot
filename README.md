@@ -78,11 +78,14 @@ The code is in the private repo https://github.com/Mather08/psx_pilot (branch `m
    once after 16:30 PKT.
 2. Check the **"Can GitHub reach PSX?"** step in the run log. If it shows `BAD … HTTP 403` or a
    timeout, PSX is blocking GitHub's cloud addresses. In that case, use Plan B.
-3. When it works, the job commits `data/latest.json` every weekday at about 16:45 PKT, with a second
-   try at 18:30 PKT. The database is kept in the Actions cache between runs, not in git.
+3. When it works, the job commits `data/latest.json` every weekday after the close. GitHub's schedule is
+   best-effort (on 18 Dec the 16:45 run started at 21:56), so it tries at 16:45, 17:50, 19:20 and 21:10 PKT,
+   and at 06:30 PKT the next morning. Once the day is published, later tries stop after a ~15 s check.
+   A manual run during trading hours ends green with a "Picks not updated" note and changes nothing.
+   The database is kept in the Actions cache between runs, not in git.
 
 **Cost:** a private repo on the Free plan gets 2,000 Actions minutes a month. This job uses about 8–10
-minutes a run, two runs a day, 22 days ≈ 350–450 min/month. Without a card on file, GitHub stops jobs at
+minutes for the run that publishes, plus a few short checks; 22 days ≈ 250–300 min/month. Without a card on file, GitHub stops jobs at
 the limit; it doesn't charge. (A public repo would have unlimited minutes, and the app would need no token.)
 GitHub Pages isn't used.
 

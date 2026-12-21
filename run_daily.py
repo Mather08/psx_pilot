@@ -22,6 +22,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import sys
 import time as _time
 from datetime import date, datetime, timedelta, timezone
@@ -269,9 +270,12 @@ def main(argv=None) -> int:
         except (AttributeError, ValueError):
             pass
     if not a.no_fetch and market_hours(datetime.now(PKT)) and not a.allow_intraday:
-        log.error("PSX is still trading (09:15-16:30 PKT): company-page prices are intraday, not closes. "
-                  "Run after 16:30, use --no-fetch, or pass --allow-intraday.")
-        return 2
+        msg = ("Skipped: PSX is still trading (09:15-16:30 PKT), so company-page prices are intraday, not closes. "
+               "Nothing was changed. Run after 16:30, or tick allow_intraday / pass --allow-intraday.")
+        log.warning(msg)
+        if os.getenv("GITHUB_ACTIONS"):
+            print(f"::notice title=Picks not updated::{msg}")   # shows on the run page; the run stays green
+        return 0
     s = load_settings(Path(a.env))
     out = build(s, fetch=not a.no_fetch)
     path = Path(a.out)
