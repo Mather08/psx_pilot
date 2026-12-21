@@ -5,11 +5,14 @@ engine. You read them on your phone and place any orders yourself in JS Invest P
 orders.** This is a pilot. The suggestions are not investment advice.
 
 ```
-GitHub Actions (weekdays, after the close)        Phone
-  run_daily.py                                    PSX Picks app (Flutter)
-    fetch PSX data -> score -> data/latest.json  ->  pick industries + budget -> list with quantities
-    commit latest.json to the repo                   (reads raw.githubusercontent.com)
+GitHub Actions (weekdays, after the close)     Supabase (free Postgres)         Phone
+  run_daily.py                                   all history, fundamentals,      PSX Picks app (Flutter)
+    fetch PSX data -> score -> picks       <->   dividends; table "picks"   ->   budget + industries
+                                                                                 -> list with quantities
 ```
+
+GitHub only runs the job. Every day's data is saved in Supabase, so the history keeps growing the same
+way it does in the bot's database on your PC, and nothing is committed to the repo.
 
 ## What's in the folder
 
@@ -20,6 +23,8 @@ GitHub Actions (weekdays, after the close)        Phone
 | `pilot/` | Copied unchanged from `psx_trader/trader`: `engine_bridge.py`, `daymodel.py`, `strategy.py`, `technicals.py`, `models.py`, `settings.py` |
 | `engine/` | Copy of `psx_trader/engine`: the PSX Analyzer engine (scraping, ratings, fair value) |
 | `probe_psx.py` | Quick check that PSX's pages are reachable from the machine it runs on |
+| `pilot/supa.py` | Supabase: locks the tables (row level security), saves each day's picks in table `picks` |
+| `migrate_to_supabase.py` | One-time copy of a SQLite database (`data/psx.db`) into Supabase |
 | `seed/psx.db.gz` | Starting database: about 290 days of prices and fundamentals, public PSX data only |
 | `.github/workflows/daily.yml` | The scheduled GitHub Action |
 | *(app)* | The Flutter app lives outside this repo, in `C:\Users\mathe\StudioProjects\psx_picks` |
@@ -67,47 +72,61 @@ py -3.14 -m venv .venv
   pages then show intraday prices. Use `--allow-intraday` to override.
 * `--no-fetch` analyses the stored data without downloading anything (a few seconds).
 * A full fetch takes about 5–8 minutes: 214 company pages at one per second, plus the day's Market Summary.
-* On a new machine, the first run starts from `seed/psx.db.gz`:
+* Without `DATABASE_URL` the job uses the local SQLite file `data/psx.db`. To use Supabase from your PC, put
+  `DATABASE_URL=postgresql://...` (the same connection string as the GitHub secret) in a file named
+  `.env.local` here. It is git-ignored.
+* On a new machine without Supabase, the first run starts from `seed/psx.db.gz`:
   `.venv\Scripts\python -c "import gzip,shutil;shutil.copyfileobj(gzip.open('seed/psx.db.gz'),open('data/psx.db','wb'))"`
 
-## Publish with GitHub Actions (free)
+## Set up Supabase (free, once)
+
+1. In the Supabase dashboard create a project (any name; region **East US**, close to GitHub's runners).
+   Keep the database password.
+2. **Connect** (top of the project page) → **Session pooler** → copy the URI. Replace `[YOUR-PASSWORD]`
+   with the database password. That string is `DATABASE_URL`; it is a secret.
+3. On GitHub: repo **Settings → Secrets and variables → Actions**:
+   * **Secrets** tab → New repository secret `DATABASE_URL` = the string from step 2.
+   * **Variables** tab → `SUPABASE_URL` = the Project URL (`https://xxxx.supabase.co`) and
+     `SUPABASE_ANON_KEY` = the anon / publishable key (Project Settings → API Keys). These are public.
+4. Copy the existing data in once, from your PC (with `DATABASE_URL` in `.env.local`):
+   `.venv\Scripts\python migrate_to_supabase.py`
+5. In the app's ⚙ Data source screen, enter the Project URL and the anon / publishable key.
+
+Security: every run switches on row level security for all tables and lets the public key read only the
+`picks` table. The secret (service_role) key is not used anywhere. The `DATABASE_URL` secret stays in GitHub
+and in your `.env.local`.
+
+The free plan pauses a project after 7 days without activity. The job runs every weekday and a Sunday check
+also touches it, so that shouldn't happen; if it ever does, click **Restore** in the dashboard.
+
+## Run with GitHub Actions (free)
 
 The code is in the private repo https://github.com/Mather08/psx_pilot (branch `main`).
 
-1. On the repo's **Actions** tab, enable workflows if asked. Then open **Daily PSX picks → Run workflow**
-   once after 16:30 PKT.
-2. Check the **"Can GitHub reach PSX?"** step in the run log. If it shows `BAD … HTTP 403` or a
-   timeout, PSX is blocking GitHub's cloud addresses. In that case, use Plan B.
-3. When it works, the job commits `data/latest.json` every weekday after the close. GitHub's schedule is
-   best-effort (on 18 Dec the 16:45 run started at 21:56), so it tries at 16:45, 17:50, 19:20 and 21:10 PKT,
-   and at 06:30 PKT the next morning. Once the day is published, later tries stop after a ~15 s check.
+1. Open **Actions → Daily PSX picks → Run workflow** once after 16:30 PKT.
+2. The **"Can GitHub reach PSX?"** step shows whether PSX answers GitHub's servers.
+3. After that it runs by itself every weekday. GitHub's schedule is best-effort (on 18 Dec the 16:45 run
+   started at 21:56), so it tries at 16:45, 17:50, 19:20 and 21:10 PKT and at 06:30 PKT the next morning.
+   Once Supabase has the day's picks, later tries stop after a ~10 s check.
    A manual run during trading hours ends green with a "Picks not updated" note and changes nothing.
-   The database is kept in the Actions cache between runs, not in git.
+4. Each run also keeps `latest.json` as a downloadable artifact for 14 days.
 
-**Cost:** a private repo on the Free plan gets 2,000 Actions minutes a month. This job uses about 8–10
-minutes for the run that publishes, plus a few short checks; 22 days ≈ 250–300 min/month. Without a card on file, GitHub stops jobs at
-the limit; it doesn't charge. (A public repo would have unlimited minutes, and the app would need no token.)
-GitHub Pages isn't used.
+**Cost:** a private repo on the Free plan gets 2,000 Actions minutes a month; this job uses about
+250–300. Without a card on file GitHub stops jobs at the limit; it doesn't charge. Supabase's free plan
+(about 500 MB of database) holds many years of this data (about 20 MB now, 5–10 MB more a year).
 
-**The app reads the private repo with a token.** Create one on github.com:
-Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
-Repository access: **Only select repositories → psx_pilot**. Permissions: **Contents → Read-only**.
-Pick an expiry date (for example 1 year) and copy the token (`github_pat_…`). Paste it into the app's
-⚙ Data source screen. It's kept in Android's encrypted storage and sent only to api.github.com. With a token,
-the app reads the file through the GitHub API
-(`https://api.github.com/repos/Mather08/psx_pilot/contents/data/latest.json?ref=main`). When the token
-expires, the app says "HTTP 401" and keeps showing the last saved picks until you paste a new one.
+**Older option: the app reading a GitHub file.** The ⚙ Data source screen still has "Other source: a GitHub
+file", used only when the Supabase fields are empty. It needs a fine-grained token with Contents read-only
+access to the repo. The job no longer commits `data/latest.json`, so this only shows the last committed copy.
 
 ## Plan B: run on your PC and push the JSON
 
 If GitHub can't reach PSX, run the job on your PC with Windows Task Scheduler at 16:45 on weekdays and
-push only the JSON. Create a `publish.ps1`:
+save to Supabase from there (`DATABASE_URL` in `.env.local`). Create a `publish.ps1`:
 
 ```powershell
 cd C:\Users\mathe\Documents\2020\psx_pilot
 .venv\Scripts\python run_daily.py
-git add data/latest.json data/archive
-git commit -m "picks" ; git push
 ```
 
 Then register it once (Task Scheduler GUI, or this one-liner):
@@ -131,11 +150,10 @@ flutter build apk --release      # or add --split-per-abi for a smaller APK (use
 The APK ends up in `psx_picks\build\app\outputs\flutter-apk\app-release.apk`. Copy it to the phone and install it.
 It's signed with the debug key, which is fine for your own phone.
 
-* **Pointing the app at the published JSON:** the app already points at
-  `https://raw.githubusercontent.com/Mather08/psx_pilot/main/data/latest.json`. Add the token (above) in the
-  ⚙ Data source screen. To use a different URL, change it there, or build with `--dart-define=PICKS_URL=…`.
-  Android 6.0 or newer is needed (for the encrypted token storage).
-* With the URL cleared, the app shows the bundled sample (`psx_picks\assets\sample_latest.json`). To refresh the
+* **Pointing the app at Supabase:** enter the Project URL and the anon / publishable key in the ⚙ Data source
+  screen, or build them in: `--dart-define=SUPABASE_URL=https://xxxx.supabase.co --dart-define=SUPABASE_KEY=…`.
+  **Test connection** checks them (and refuses a secret key). Android 6.0 or newer is needed.
+* With no Supabase settings and the GitHub URL cleared, the app shows the bundled sample (`psx_picks\assets\sample_latest.json`). To refresh the
   sample, copy `data/latest.json` over it and rebuild.
 * The last downloaded copy is saved, so the app still shows it offline.
 * Choose Swing or Day, choose industries (none chosen means all), enter a budget, and set the maximum number of stocks.

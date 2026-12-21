@@ -5,3 +5,6 @@ __pycache__/
 data/psx.db
 data/psx.db-*
 data/*.log
+
+# Local secrets (DATABASE_URL for Supabase)
+.env.local

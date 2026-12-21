@@ -1,15 +1,21 @@
 name: Daily PSX picks
 
+# GitHub only runs the job. All data (price history, fundamentals, picks) lives in Supabase:
+#   secret   DATABASE_URL       Supabase "Session pooler" connection string (has the DB password)
+#   variable SUPABASE_URL       https://<project>.supabase.co          (for the quick check)
+#   variable SUPABASE_ANON_KEY  the project's public anon key          (read-only: can see picks only)
+
 on:
   schedule:
     # GitHub cron is UTC; Pakistan is UTC+5. GitHub's schedule is best-effort: runs can start hours late
-    # or be dropped, so there are several tries. Once a day's picks are published, later tries stop after
-    # the ~15 second "check" job.
+    # or be dropped, so there are several tries. Once a day's picks are in Supabase, later tries stop after
+    # the ~10 second "check" job (which also keeps the free Supabase project from pausing).
     - cron: "45 11 * * 1-5"   # 16:45 PKT
     - cron: "50 12 * * 1-5"   # 17:50 PKT
     - cron: "20 14 * * 1-5"   # 19:20 PKT
     - cron: "10 16 * * 1-5"   # 21:10 PKT
     - cron: "30 1 * * 2-6"    # 06:30 PKT next morning: last chance before the open
+    - cron: "0 6 * * 0"       # Sunday 11:00 PKT: check only, keeps Supabase awake over long holidays
   workflow_dispatch:           # "Run workflow" button on the Actions tab (always runs the job)
     inputs:
       allow_intraday:
@@ -18,7 +24,7 @@ on:
         default: false
 
 permissions:
-  contents: write              # to commit data/latest.json
+  contents: read
 
 concurrency:
   group: daily-picks
@@ -31,16 +37,14 @@ jobs:
     outputs:
       skip: ${{ steps.check.outputs.skip }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: data/latest.json
-          sparse-checkout-cone-mode: false
-
       - name: Already up to date?
         id: check
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, datetime as dt
+          import datetime as dt, json, os, urllib.request
           now = dt.datetime.now(dt.timezone(dt.timedelta(hours=5)))
           # the latest session that has closed: today after 16:30 on a weekday, else the weekday before
           d = now.date()
@@ -48,11 +52,17 @@ jobs:
               d -= dt.timedelta(days=1)
               while d.weekday() >= 5:
                   d -= dt.timedelta(days=1)
+          have = ""
           try:
-              have = json.load(open("data/latest.json"))["data_date"]
-          except Exception:
-              have = ""
-          print(f"skip={'true' if have >= d.isoformat() else 'false'}")
+              key = os.environ["SUPABASE_ANON_KEY"]
+              req = urllib.request.Request(
+                  os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/picks?select=data_date&order=data_date.desc&limit=1",
+                  headers={"apikey": key})
+              rows = json.load(urllib.request.urlopen(req, timeout=30))
+              have = rows[0]["data_date"] if rows else ""
+          except Exception as exc:
+              print(f"error={type(exc).__name__}: {exc}".replace("\n", " "))
+          print(f"skip={'true' if have and have >= d.isoformat() else 'false'}")
           print(f"published={have}")
           print(f"expected={d}")
           PY
@@ -60,11 +70,14 @@ jobs:
 
   picks:
     needs: check
-    if: needs.check.outputs.skip != 'true' || github.event_name == 'workflow_dispatch'
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (needs.check.outputs.skip != 'true' && github.event.schedule != '0 6 * * 0')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       TZ: Asia/Karachi
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -76,42 +89,23 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
+      - name: Database configured?
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Add the repository secret DATABASE_URL (Supabase Session pooler connection string)"
+            exit 1
+          fi
+
       - name: Can GitHub reach PSX?
         run: python probe_psx.py
 
-      # The SQLite database (price history + fundamentals) is kept in the Actions cache between runs,
-      # not in git. On a cache miss it starts from the committed seed (seed/psx.db.gz).
-      - name: Restore database
-        id: db
-        uses: actions/cache/restore@v4
-        with:
-          path: data/psx.db
-          key: psx-db-${{ github.run_id }}
-          restore-keys: psx-db-
-
-      - name: Seed database
-        if: steps.db.outputs.cache-matched-key == ''
-        run: gunzip -c seed/psx.db.gz > data/psx.db
-
-      - name: Fetch PSX data and write picks
+      - name: Fetch PSX data, write picks to Supabase
         run: python run_daily.py ${{ inputs.allow_intraday && '--allow-intraday' || '' }}
 
-      - name: Save database
-        if: always() && hashFiles('data/psx.db') != ''
-        uses: actions/cache/save@v4
+      - name: Keep the JSON as a run artifact
+        if: always() && hashFiles('data/latest.json') != ''
+        uses: actions/upload-artifact@v4
         with:
-          path: data/psx.db
-          key: psx-db-${{ github.run_id }}
-
-      - name: Commit latest.json
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/latest.json data/archive
-          if git diff --cached --quiet; then
-            echo "No change"
-          else
-            git commit -m "picks: data $(python -c "import json;print(json.load(open('data/latest.json'))['data_date'])")"
-            git pull --rebase --quiet
-            git push
-          fi
+          name: latest-json
+          path: data/latest.json
+          retention-days: 14

@@ -28,7 +28,7 @@ import time as _time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from pilot import ROOT, daymodel
+from pilot import ROOT, daymodel, supa
 from pilot import engine_bridge as eb
 from pilot import settings as settings_mod
 from pilot.strategy import buy_reason, stop_pct, to_tick
@@ -276,8 +276,14 @@ def main(argv=None) -> int:
         if os.getenv("GITHUB_ACTIONS"):
             print(f"::notice title=Picks not updated::{msg}")   # shows on the run page; the run stays green
         return 0
+    supa.load_local_env(ROOT / ".env.local")      # DATABASE_URL for runs on your PC (git-ignored file)
+    supa.normalize_db_url()
     s = load_settings(Path(a.env))
+    db_engine = eb.engine(s).db.get_engine()
+    log.info("Database: %s", "Supabase (PostgreSQL)" if supa.is_postgres(db_engine) else "local SQLite file")
+    supa.secure(db_engine)
     out = build(s, fetch=not a.no_fetch)
+    supa.save_picks(db_engine, out)
     path = Path(a.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(out, indent=1, ensure_ascii=False)
